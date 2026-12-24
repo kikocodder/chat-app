@@ -1,9 +1,21 @@
+import { useEffect, useState } from "react";
 import { format } from "date-fns";
 import { Message } from "../types";
+
+const ONE_MINUTE_MS = 60 * 1000;
+const FIVE_MINUTES_MS = 5 * ONE_MINUTE_MS;
 
 interface Props {
   message: Message;
   isMine: boolean;
+}
+
+function formatMessageTimestamp(diffMs: number, exactTime: string): string {
+  if (diffMs < FIVE_MINUTES_MS) {
+    const diffMins = Math.floor(Math.max(0, diffMs) / ONE_MINUTE_MS);
+    return diffMins < 1 ? "Just now" : `${diffMins} min ago`;
+  }
+  return exactTime;
 }
 
 function TickIcon({ state }: { state: "sending" | "sent" | "delivered" | "seen" }) {
@@ -32,11 +44,33 @@ function TickIcon({ state }: { state: "sending" | "sent" | "delivered" | "seen" 
 }
 
 export default function MessageBubble({ message, isMine }: Props) {
+  const createdAt = new Date(message.createdAt);
+  const createdTime = createdAt.getTime();
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const currentNow = Date.now();
+    if (currentNow - createdTime >= FIVE_MINUTES_MS) {
+      if (now < createdTime + FIVE_MINUTES_MS) {
+        setNow(currentNow);
+      }
+      return;
+    }
+
+    const elapsedMs = Math.max(0, currentNow - createdTime);
+    const msUntilNextBoundary = ONE_MINUTE_MS - (elapsedMs % ONE_MINUTE_MS);
+    const timer = setTimeout(() => setNow(Date.now()), msUntilNextBoundary);
+    return () => clearTimeout(timer);
+  }, [now, createdTime]);
+
   let tickState: "sending" | "sent" | "delivered" | "seen" = "sent";
   if (message.pending) tickState = "sending";
   else if (message.seenAt) tickState = "seen";
   else if (message.deliveredAt) tickState = "delivered";
   else tickState = "sent";
+
+  const exactTime = format(createdAt, "h:mm a");
+  const displayTime = formatMessageTimestamp(now - createdTime, exactTime);
 
   return (
     <div className={`flex w-full ${isMine ? "justify-end" : "justify-start"} px-2 py-0.5`}>
@@ -55,7 +89,7 @@ export default function MessageBubble({ message, isMine }: Props) {
             isMine ? "text-white/70" : "text-gray-400"
           }`}
         >
-          <span>{format(new Date(message.createdAt), "h:mm a")}</span>
+          <span title={exactTime}>{displayTime}</span>
           {isMine && <TickIcon state={tickState} />}
         </div>
       </div>
