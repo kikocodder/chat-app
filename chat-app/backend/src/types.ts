@@ -23,4 +23,5 @@ export type ServerEvent =
   | { type: "message:seen"; senderId: string; seenAt: string }
   | { type: "presence"; userId: string; isOnline: boolean; lastSeen: string }
   | { type: "typing"; senderId: string; isTyping: boolean }
+  | { type: "streak:update"; userId: string; streak: number; activeToday: boolean }
   | { type: "error"; error: string };

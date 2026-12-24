@@ -3,6 +3,7 @@ import { Server } from "http";
 import { URL } from "url";
 import { verifyToken } from "../lib/jwt";
 import { prisma } from "../lib/prisma";
+import { calculateChatStreak } from "../lib/streak";
 import { ClientEvent, ServerEvent } from "../types";
 
 interface AuthedSocket extends WebSocket {
@@ -125,6 +126,38 @@ export function initWebSocketServer(server: Server) {
             send(ws, { type: "message:new", message: payload });
             // Forward to receiver if online
             sendToUser(receiverId, { type: "message:new", message: { ...payload, tempId: undefined } });
+
+            // Recompute and broadcast updated chat streak to both participants
+            try {
+              const conversationDates = await prisma.message.findMany({
+                where: {
+                  OR: [
+                    { senderId: userId, receiverId },
+                    { senderId: receiverId, receiverId: userId },
+                  ],
+                },
+                select: { createdAt: true },
+              });
+              const { streak, activeToday } = calculateChatStreak(
+                conversationDates.map((m) => m.createdAt)
+              );
+              sendToUser(userId, {
+                type: "streak:update",
+                userId: receiverId,
+                streak,
+                activeToday,
+              });
+              if (receiverId !== userId) {
+                sendToUser(receiverId, {
+                  type: "streak:update",
+                  userId,
+                  streak,
+                  activeToday,
+                });
+              }
+            } catch (streakErr) {
+              console.error("Failed to update chat streak:", streakErr);
+            }
             break;
           }
 
