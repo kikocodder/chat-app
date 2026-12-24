@@ -3,12 +3,14 @@ import { formatDistanceToNow } from "date-fns";
 import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import Avatar from "./Avatar";
+import StreakBadge from "./StreakBadge";
 import { User } from "../types";
 
 interface Props {
   selectedUser: User | null;
   onSelectUser: (user: User) => void;
   presenceMap: Record<string, { isOnline: boolean; lastSeen: string }>;
+  streakMap?: Record<string, { streak: number; activeToday: boolean }>;
   onOpenProfile: () => void;
 }
 
@@ -18,7 +20,13 @@ function formatLastSeen(isOnline?: boolean, lastSeen?: string) {
   return `last seen ${formatDistanceToNow(new Date(lastSeen), { addSuffix: true })}`;
 }
 
-export default function Sidebar({ selectedUser, onSelectUser, presenceMap, onOpenProfile }: Props) {
+export default function Sidebar({
+  selectedUser,
+  onSelectUser,
+  presenceMap,
+  streakMap = {},
+  onOpenProfile,
+}: Props) {
   const { user, logout } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [query, setQuery] = useState("");
@@ -75,6 +83,9 @@ export default function Sidebar({ selectedUser, onSelectUser, presenceMap, onOpe
           const presence = presenceMap[u.id];
           const isOnline = presence?.isOnline ?? u.isOnline;
           const lastSeen = presence?.lastSeen ?? u.lastSeen;
+          const streakInfo = streakMap[u.id];
+          const streak = streakInfo?.streak ?? u.streak ?? 0;
+          const activeToday = streakInfo?.activeToday ?? u.activeToday ?? false;
           const active = selectedUser?.id === u.id;
           return (
             <button
@@ -91,6 +102,7 @@ export default function Sidebar({ selectedUser, onSelectUser, presenceMap, onOpe
                   {formatLastSeen(isOnline, lastSeen)}
                 </p>
               </div>
+              {streak > 0 && <StreakBadge streak={streak} activeToday={activeToday} compact />}
             </button>
           );
         })}

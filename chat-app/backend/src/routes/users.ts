@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 import multer from "multer";
 import { prisma } from "../lib/prisma";
+import { calculateChatStreak } from "../lib/streak";
 import { requireAuth, AuthRequest } from "../middleware/auth";
 
 const router = Router();
@@ -31,29 +32,62 @@ const upload = multer({
 
 // List / search users (excluding self)
 router.get("/", requireAuth, async (req: AuthRequest, res) => {
+  const me = req.user!.userId;
   const q = (req.query.q as string | undefined)?.trim();
-  const users = await prisma.user.findMany({
-    where: {
-      id: { not: req.user!.userId },
-      ...(q ? { username: { contains: q, mode: "insensitive" } } : {}),
-    },
-    select: {
-      id: true,
-      username: true,
-      avatarUrl: true,
-      isOnline: true,
-      lastSeen: true,
-      bio: true,
-    },
-    orderBy: { username: "asc" },
-    take: 50,
+  const [users, messages] = await Promise.all([
+    prisma.user.findMany({
+      where: {
+        id: { not: me },
+        ...(q ? { username: { contains: q, mode: "insensitive" } } : {}),
+      },
+      select: {
+        id: true,
+        username: true,
+        avatarUrl: true,
+        isOnline: true,
+        lastSeen: true,
+        bio: true,
+      },
+      orderBy: { username: "asc" },
+      take: 50,
+    }),
+    prisma.message.findMany({
+      where: {
+        OR: [{ senderId: me }, { receiverId: me }],
+      },
+      select: {
+        senderId: true,
+        receiverId: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+
+  const datesByPeer = new Map<string, Date[]>();
+  for (const m of messages) {
+    const peerId = m.senderId === me ? m.receiverId : m.senderId;
+    let list = datesByPeer.get(peerId);
+    if (!list) {
+      list = [];
+      datesByPeer.set(peerId, list);
+    }
+    list.push(m.createdAt);
+  }
+
+  const now = new Date();
+  const result = users.map((u) => {
+    const { streak, activeToday } = calculateChatStreak(datesByPeer.get(u.id) ?? [], now);
+    return { ...u, streak, activeToday };
   });
-  res.json(users);
+
+  res.json(result);
 });
 
 router.get("/:id", requireAuth, async (req: AuthRequest, res) => {
+  const me = req.user!.userId;
+  const otherId = req.params.id;
   const user = await prisma.user.findUnique({
-    where: { id: req.params.id },
+    where: { id: otherId },
     select: {
       id: true,
       username: true,
@@ -64,7 +98,19 @@ router.get("/:id", requireAuth, async (req: AuthRequest, res) => {
     },
   });
   if (!user) return res.status(404).json({ error: "User not found" });
-  res.json(user);
+
+  const messages = await prisma.message.findMany({
+    where: {
+      OR: [
+        { senderId: me, receiverId: otherId },
+        { senderId: otherId, receiverId: me },
+      ],
+    },
+    select: { createdAt: true },
+  });
+  const { streak, activeToday } = calculateChatStreak(messages.map((m) => m.createdAt));
+
+  res.json({ ...user, streak, activeToday });
 });
 
 router.patch("/me", requireAuth, async (req: AuthRequest, res) => {

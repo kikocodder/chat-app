@@ -6,10 +6,12 @@ import { Message, User } from "../types";
 import Avatar from "./Avatar";
 import MessageBubble from "./MessageBubble";
 import MessageInput from "./MessageInput";
+import StreakBadge from "./StreakBadge";
 
 interface Props {
   otherUser: User;
   presence?: { isOnline: boolean; lastSeen: string };
+  streakInfo?: { streak: number; activeToday: boolean };
   onBack?: () => void;
 }
 
@@ -23,25 +25,54 @@ function formatLastSeen(isOnline?: boolean, lastSeen?: string) {
   )}`;
 }
 
-export default function ChatWindow({ otherUser, presence, onBack }: Props) {
+export default function ChatWindow({ otherUser, presence, streakInfo, onBack }: Props) {
   const { user: me } = useAuth();
   const { sendEvent, subscribe } = useSocket();
   const [messages, setMessages] = useState<Message[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [streakState, setStreakState] = useState<{ streak: number; activeToday: boolean }>(() => ({
+    streak: streakInfo?.streak ?? otherUser.streak ?? 0,
+    activeToday: streakInfo?.activeToday ?? otherUser.activeToday ?? false,
+  }));
   const bottomRef = useRef<HTMLDivElement>(null);
   const typingResetRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasLiveStreakRef = useRef(false);
 
-  // Load history when the selected conversation changes
+  // Load history and streak when the selected conversation changes
   useEffect(() => {
+    let cancelled = false;
+    hasLiveStreakRef.current = false;
     setLoading(true);
     setMessages([]);
+    setStreakState({
+      streak: streakInfo?.streak ?? otherUser.streak ?? 0,
+      activeToday: streakInfo?.activeToday ?? otherUser.activeToday ?? false,
+    });
     api
       .get(`/messages/${otherUser.id}`)
-      .then((res) => setMessages(res.data))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (!cancelled) setMessages(res.data);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    api
+      .get(`/messages/${otherUser.id}/streak`)
+      .then((res) => {
+        if (!cancelled && !hasLiveStreakRef.current) {
+          setStreakState({
+            streak: res.data.streak,
+            activeToday: res.data.activeToday,
+          });
+        }
+      })
+      .catch(() => {});
     // Mark incoming messages from this user as seen
     sendEvent({ type: "message:seen", senderId: otherUser.id });
+    return () => {
+      cancelled = true;
+    };
   }, [otherUser.id]);
 
   // Subscribe to realtime events
@@ -95,6 +126,11 @@ export default function ChatWindow({ otherUser, presence, onBack }: Props) {
           typingResetRef.current = setTimeout(() => setIsTyping(false), 3000);
         }
       }
+
+      if (event.type === "streak:update" && event.userId === otherUser.id) {
+        hasLiveStreakRef.current = true;
+        setStreakState({ streak: event.streak, activeToday: event.activeToday });
+      }
     });
     return unsubscribe;
   }, [otherUser.id, me?.id, subscribe, sendEvent]);
@@ -145,6 +181,7 @@ export default function ChatWindow({ otherUser, presence, onBack }: Props) {
             {isTyping ? "typing..." : formatLastSeen(online, lastSeen)}
           </p>
         </div>
+        <StreakBadge streak={streakState.streak} activeToday={streakState.activeToday} />
       </div>
 
       {/* Messages */}

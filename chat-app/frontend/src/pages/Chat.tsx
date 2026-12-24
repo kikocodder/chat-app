@@ -12,6 +12,9 @@ export default function Chat() {
   const [presenceMap, setPresenceMap] = useState<
     Record<string, { isOnline: boolean; lastSeen: string }>
   >({});
+  const [streakMap, setStreakMap] = useState<
+    Record<string, { streak: number; activeToday: boolean }>
+  >({});
 
   useEffect(() => {
     const unsubscribe = subscribe((event) => {
@@ -19,6 +22,12 @@ export default function Chat() {
         setPresenceMap((prev) => ({
           ...prev,
           [event.userId]: { isOnline: event.isOnline, lastSeen: event.lastSeen },
+        }));
+      }
+      if (event.type === "streak:update") {
+        setStreakMap((prev) => ({
+          ...prev,
+          [event.userId]: { streak: event.streak, activeToday: event.activeToday },
         }));
       }
     });
@@ -32,6 +41,7 @@ export default function Chat() {
           selectedUser={selectedUser}
           onSelectUser={setSelectedUser}
           presenceMap={presenceMap}
+          streakMap={streakMap}
           onOpenProfile={() => setShowProfile(true)}
         />
       </div>
@@ -41,6 +51,7 @@ export default function Chat() {
           <ChatWindow
             otherUser={selectedUser}
             presence={presenceMap[selectedUser.id]}
+            streakInfo={streakMap[selectedUser.id]}
             onBack={() => setSelectedUser(null)}
           />
         ) : (

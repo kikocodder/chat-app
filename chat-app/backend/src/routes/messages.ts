@@ -1,8 +1,28 @@
 import { Router } from "express";
 import { prisma } from "../lib/prisma";
+import { calculateChatStreak } from "../lib/streak";
 import { requireAuth, AuthRequest } from "../middleware/auth";
 
 const router = Router();
+
+// Get consecutive-day chat streak between the logged-in user and :userId
+router.get("/:userId/streak", requireAuth, async (req: AuthRequest, res) => {
+  const me = req.user!.userId;
+  const other = req.params.userId;
+
+  const messages = await prisma.message.findMany({
+    where: {
+      OR: [
+        { senderId: me, receiverId: other },
+        { senderId: other, receiverId: me },
+      ],
+    },
+    select: { createdAt: true },
+  });
+
+  const streakInfo = calculateChatStreak(messages.map((m) => m.createdAt));
+  res.json(streakInfo);
+});
 
 // Get message history between the logged-in user and :userId
 router.get("/:userId", requireAuth, async (req: AuthRequest, res) => {
